@@ -97,4 +97,4 @@ expense-bot/
 ## Contact
 
 Available for freelance work on Telegram bots and Python automation.
-Contact me on Upwork: _add your profile link here_
+Contact me on Upwork: https://www.upwork.com/freelancers/~01ab439e7814020deb
