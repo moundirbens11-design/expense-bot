@@ -1,10 +1,12 @@
-import csv
 import io
 import os
 import sqlite3
 from datetime import datetime, timedelta
 
 from dotenv import load_dotenv
+from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
+from openpyxl.styles import Alignment, Font, PatternFill
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     ApplicationBuilder,
@@ -87,6 +89,73 @@ def save_expense(user_id: int, amount: float, category: str) -> str:
     return f"Saved: {amount:g} on {category}" + budget_alert(user_id)
 
 
+def style_header(ws, columns: int):
+    fill = PatternFill("solid", start_color="1F4E78")
+    for col in range(1, columns + 1):
+        cell = ws.cell(row=1, column=col)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = fill
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 22
+
+
+def build_workbook(rows, summary) -> io.BytesIO:
+    wb = Workbook()
+
+    # Sheet 1: all expenses
+    ws = wb.active
+    ws.title = "Expenses"
+    ws.append(["Date", "Category", "Amount"])
+    total = 0
+    for created_at, category, amount in rows:
+        date = datetime.fromisoformat(created_at).replace(microsecond=0)
+        ws.append([date, category.title(), amount])
+        total += amount
+    for row in ws.iter_rows(min_row=2, max_row=ws.max_row):
+        row[0].number_format = "yyyy-mm-dd hh:mm"
+        row[2].number_format = "#,##0.00"
+    ws.append(["", "Total", total])
+    last = ws.max_row
+    ws.cell(row=last, column=2).font = Font(bold=True)
+    ws.cell(row=last, column=3).font = Font(bold=True)
+    ws.cell(row=last, column=3).number_format = "#,##0.00"
+    style_header(ws, 3)
+    ws.column_dimensions["A"].width = 20
+    ws.column_dimensions["B"].width = 18
+    ws.column_dimensions["C"].width = 14
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:C{last - 1}"
+
+    # Sheet 2: summary by category with a chart
+    ws2 = wb.create_sheet("Summary")
+    ws2.append(["Category", "Total"])
+    for category, amount in summary:
+        ws2.append([category.title(), amount])
+    for row in ws2.iter_rows(min_row=2, max_row=ws2.max_row):
+        row[1].number_format = "#,##0.00"
+    style_header(ws2, 2)
+    ws2.column_dimensions["A"].width = 20
+    ws2.column_dimensions["B"].width = 14
+
+    chart = BarChart()
+    chart.type = "col"
+    chart.title = "Spending by category"
+    chart.legend = None
+    chart.height = 8
+    chart.width = 14
+    data = Reference(ws2, min_col=2, min_row=1, max_row=ws2.max_row)
+    cats = Reference(ws2, min_col=1, min_row=2, max_row=ws2.max_row)
+    chart.add_data(data, titles_from_data=True)
+    chart.set_categories(cats)
+    ws2.add_chart(chart, "D2")
+
+    file = io.BytesIO()
+    wb.save(file)
+    file.seek(0)
+    file.name = "expenses.xlsx"
+    return file
+
+
 # ---------- commands ----------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -99,7 +168,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/month - last 30 days\n"
         "/budget 30000 - set your monthly budget\n"
         "/budget - see your budget status\n"
-        "/export - get a CSV file\n"
+        "/export - get an Excel file\n"
         "/undo - delete your last entry"
     )
 
@@ -209,22 +278,22 @@ async def undo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def export(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
     rows = db.execute(
-        "SELECT amount, category, created_at FROM expenses WHERE user_id = ? ORDER BY id",
-        (update.effective_user.id,),
+        "SELECT created_at, category, amount FROM expenses WHERE user_id = ? ORDER BY created_at",
+        (user_id,),
     ).fetchall()
     if not rows:
         await update.message.reply_text("Nothing to export yet.")
         return
 
-    text = io.StringIO()
-    writer = csv.writer(text)
-    writer.writerow(["amount", "category", "date"])
-    writer.writerows(rows)
+    summary = db.execute(
+        """SELECT category, SUM(amount) FROM expenses
+           WHERE user_id = ? GROUP BY category ORDER BY SUM(amount) DESC""",
+        (user_id,),
+    ).fetchall()
 
-    file = io.BytesIO(text.getvalue().encode("utf-8-sig"))
-    file.name = "expenses.csv"
-    await update.message.reply_document(document=file)
+    await update.message.reply_document(document=build_workbook(rows, summary))
 
 
 def main():
