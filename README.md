@@ -9,7 +9,7 @@ Built with **Python**, **python-telegram-bot**, and **SQLite**.
 - Log expenses in seconds, with a category picker (inline buttons)
 - Daily, weekly, and monthly summaries grouped by category
 - Monthly budget with automatic alerts at 80% and when exceeded
-- Export all your expenses to a CSV file that opens in Excel
+- Export all your expenses to a Excel file that opens in Excel
 - Undo your last entry
 - Each user's data is stored separately
 
@@ -25,7 +25,7 @@ Built with **Python**, **python-telegram-bot**, and **SQLite**.
 | `/month` | Summary of the last 30 days |
 | `/budget 30000` | Set your monthly budget |
 | `/budget` | See how much of your budget you've used |
-| `/export` | Receive all your expenses as a CSV file |
+| `/export` | Receive all your expenses as a Excel file |
 | `/undo` | Delete your last entry |
 
 ## Setup
